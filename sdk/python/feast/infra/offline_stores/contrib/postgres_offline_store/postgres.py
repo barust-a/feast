@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 from jinja2 import BaseLoader, Environment
-from psycopg import sql
+from psycopg import Cursor, sql
 
 from feast.data_source import DataSource
 from feast.errors import InvalidEntityType, ZeroColumnQueryResult, ZeroRowsQueryResult
@@ -38,6 +38,7 @@ from feast.infra.offline_stores.offline_utils import get_timestamp_filter_sql
 from feast.infra.registry.base_registry import BaseRegistry
 from feast.infra.utils.postgres.connection_utils import (
     _get_conn,
+    _to_pg_value,
     df_to_postgres_table,
     get_query_schema,
 )
@@ -329,6 +330,25 @@ class PostgreSQLOfflineStore(OfflineStore):
             full_feature_names=False,
             on_demand_feature_views=None,
         )
+
+    @staticmethod
+    def offline_write_batch(
+        config: RepoConfig,
+        feature_view: FeatureView,
+        table: pa.Table,
+        progress: Optional[Callable[[int], Any]],
+    ):
+        assert isinstance(config.offline_store, PostgreSQLOfflineStoreConfig)
+        assert isinstance(feature_view.batch_source, PostgreSQLSource)
+        source = feature_view.batch_source
+
+        table_name = _get_writable_table_name(source)
+        _check_columns_match_source(config, source, table)
+        with _get_conn(config.offline_store) as conn, conn.cursor() as cur:
+            _copy_arrow_table(cur, table_name, table)
+
+        if progress:
+            progress(table.num_rows)
 
     @staticmethod
     def compute_monitoring_metrics(
@@ -785,6 +805,41 @@ def _upload_entity_df(
             cur.execute(f"CREATE TABLE {table_name} AS ({entity_df})")
     else:
         raise InvalidEntityType(type(entity_df))
+
+
+def _get_writable_table_name(source: PostgreSQLSource) -> str:
+    table_name = source._postgres_options._table
+    if not table_name:
+        raise ValueError(
+            f"Cannot write to PostgreSQL source '{source.name}' because it is defined "
+            "by a query. Define it with `table` to write to it."
+        )
+    return table_name
+
+
+def _check_columns_match_source(
+    config: RepoConfig, source: PostgreSQLSource, table: pa.Table
+):
+    source_columns = [
+        column for column, _ in source.get_table_column_names_and_types(config)
+    ]
+    if table.column_names != source_columns:
+        raise ValueError(
+            f"The input pyarrow table has the columns {table.column_names}, but the "
+            f"columns of {source.get_table_query_string()} are (in this exact order) "
+            f"{source_columns}."
+        )
+
+
+def _copy_arrow_table(cur: Cursor, table_name: str, table: pa.Table):
+    columns = sql.SQL(", ").join(map(sql.Identifier, table.column_names))
+    query = sql.SQL("COPY {} ({}) FROM STDIN").format(sql.SQL(table_name), columns)
+    # Feast treats naive timestamps as UTC, whatever the server's time zone is.
+    cur.execute("SET LOCAL TIME ZONE 'UTC'")
+    with cur.copy(query) as copy:
+        for batch in table.to_batches():
+            for row in batch.to_pylist():
+                copy.write_row([_to_pg_value(value) for value in row.values()])
 
 
 def _get_entity_schema(

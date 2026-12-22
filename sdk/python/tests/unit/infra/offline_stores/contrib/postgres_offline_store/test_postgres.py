@@ -3,7 +3,10 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
+import pyarrow as pa
+import pytest
 import sqlglot
+from psycopg.types.json import Jsonb
 
 from feast.entity import Entity
 from feast.feature_view import FeatureView, FeatureViewProjection, Field
@@ -572,6 +575,108 @@ def test_get_historical_features_no_feature_view(
 
     sqlglot.parse(retrieval_job.to_sql().strip(), dialect="postgres")
     assert True
+
+
+DRIVER_STATS_COLUMNS = [
+    ("driver_id", "int8"),
+    ("event_timestamp", "timestamptz"),
+    ("driver_profile", "jsonb"),
+]
+
+
+@patch(
+    "feast.infra.offline_stores.contrib.postgres_offline_store.postgres_source."
+    "PostgreSQLSource.get_table_column_names_and_types",
+    return_value=DRIVER_STATS_COLUMNS,
+)
+@patch("feast.infra.offline_stores.contrib.postgres_offline_store.postgres._get_conn")
+def test_offline_write_batch_copies_rows_into_source_table(mock_get_conn, _):
+    mock_cursor = MagicMock()
+    mock_conn = mock_get_conn.return_value.__enter__.return_value
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_copy = mock_cursor.copy.return_value.__enter__.return_value
+    event_timestamp = datetime(2021, 1, 1, tzinfo=timezone.utc)
+    table = pa.table(
+        {
+            "driver_id": [1001],
+            "event_timestamp": [event_timestamp],
+            "driver_profile": [{"name": "driver_1001"}],
+        }
+    )
+    progress = MagicMock()
+
+    PostgreSQLOfflineStore.offline_write_batch(
+        config=_mock_repo_config(),
+        feature_view=_mock_driver_stats_view(table="driver_stats"),
+        table=table,
+        progress=progress,
+    )
+
+    mock_cursor.execute.assert_called_once_with("SET LOCAL TIME ZONE 'UTC'")
+    copy_sql = mock_cursor.copy.call_args.args[0].as_string(None)
+    assert copy_sql == (
+        'COPY driver_stats ("driver_id", "event_timestamp", "driver_profile") '
+        "FROM STDIN"
+    )
+    [[driver_id, timestamp, profile]] = mock_copy.write_row.call_args.args
+    assert (driver_id, timestamp) == (1001, event_timestamp)
+    assert isinstance(profile, Jsonb)
+    assert profile.obj == {"name": "driver_1001"}
+    progress.assert_called_once_with(1)
+
+
+@patch(
+    "feast.infra.offline_stores.contrib.postgres_offline_store.postgres_source."
+    "PostgreSQLSource.get_table_column_names_and_types",
+    return_value=DRIVER_STATS_COLUMNS,
+)
+@patch("feast.infra.offline_stores.contrib.postgres_offline_store.postgres._get_conn")
+def test_offline_write_batch_rejects_columns_not_matching_source(mock_get_conn, _):
+    table = pa.table({"driver_id": [1001]})
+
+    with pytest.raises(ValueError, match="in this exact order"):
+        PostgreSQLOfflineStore.offline_write_batch(
+            config=_mock_repo_config(),
+            feature_view=_mock_driver_stats_view(table="driver_stats"),
+            table=table,
+            progress=None,
+        )
+    mock_get_conn.assert_not_called()
+
+
+@patch("feast.infra.offline_stores.contrib.postgres_offline_store.postgres._get_conn")
+def test_offline_write_batch_rejects_query_source(mock_get_conn):
+    feature_view = _mock_driver_stats_view(query="SELECT * FROM driver_stats")
+
+    with pytest.raises(ValueError, match="defined by a query"):
+        PostgreSQLOfflineStore.offline_write_batch(
+            config=_mock_repo_config(),
+            feature_view=feature_view,
+            table=pa.table({"driver_id": [1001]}),
+            progress=None,
+        )
+    mock_get_conn.assert_not_called()
+
+
+def _mock_repo_config():
+    return RepoConfig(
+        project="test_project",
+        registry="test_registry",
+        provider="local",
+        offline_store=_mock_offline_store_config(),
+    )
+
+
+def _mock_driver_stats_view(**source_options):
+    return FeatureView(
+        name="driver_stats",
+        entities=[],
+        source=PostgreSQLSource(
+            name="driver_stats_source",
+            timestamp_field="event_timestamp",
+            **source_options,
+        ),
+    )
 
 
 def _mock_offline_store_config():

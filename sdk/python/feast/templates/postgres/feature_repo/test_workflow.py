@@ -1,3 +1,4 @@
+import json
 import os.path
 import subprocess
 from datetime import datetime
@@ -46,6 +47,11 @@ def run_demo():
             "conv_rate": [1.0],
             "acc_rate": [1.0],
             "avg_daily_trips": [1000],
+            "driver_metadata": [{"vehicle_type": "truck", "rating": "5.0"}],
+            "driver_config": [
+                json.dumps({"max_distance_km": 500, "preferred_zones": ["north"]})
+            ],
+            "driver_profile": [{"name": "driver_1001_updated", "age": "30"}],
         }
     )
     print(event_df)

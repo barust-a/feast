@@ -4,6 +4,7 @@
 
 The PostgreSQL offline store provides support for reading [PostgreSQLSources](../data-sources/postgres.md).
 * Entity dataframes can be provided as a SQL query or can be provided as a Pandas dataframe. A Pandas dataframes will be uploaded to Postgres as a table in order to complete join operations.
+* Dataframes can be written to the offline store (e.g. with push sources) when the `PostgreSQLSource` is defined with a `table`. The table must already exist with the same columns.
 
 ## Disclaimer
 
@@ -53,7 +54,7 @@ Below is a matrix indicating which functionality is supported by the PostgreSQL 
 | `get_historical_features` (point-in-time correct join)             | yes      |
 | `pull_latest_from_table_or_query` (retrieve latest feature values) | yes      |
 | `pull_all_from_table_or_query` (retrieve a saved dataset)          | yes      |
-| `offline_write_batch` (persist dataframes to offline store)        | no       |
+| `offline_write_batch` (persist dataframes to offline store)        | yes      |
 | `write_logged_features` (persist logged features to offline store) | no       |
 
 Below is a matrix indicating which functionality is supported by `PostgreSQLRetrievalJob`.

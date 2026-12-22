@@ -102,7 +102,7 @@ class PostgreSQLDataSourceCreator(DataSourceCreator, OnlineStoreCreator):
             df_to_postgres_table(self.offline_store_config, df, destination_name)
         return PostgreSQLSource(
             name=destination_name,
-            query=f"SELECT * FROM {destination_name}",
+            table=destination_name,
             timestamp_field=timestamp_field,
             created_timestamp_column=created_timestamp_column,
             field_mapping=field_mapping or {"ts_1": "ts"},

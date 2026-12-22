@@ -41,7 +41,7 @@ Below is a matrix indicating which offline stores support which methods.
 || `get_historical_features`         | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 || `pull_latest_from_table_or_query` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 || `pull_all_from_table_or_query`    | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-|| `offline_write_batch`             | yes | yes | yes | yes | no  | no  | no  | no  | yes |
+|| `offline_write_batch`             | yes | yes | yes | yes | yes | no  | no  | no  | yes |
 || `write_logged_features`           | yes | yes | yes | yes | no  | no  | no  | no  | yes |
 
 

@@ -397,11 +397,8 @@ test-python-universal-postgres-offline: ## Run Python Postgres integration tests
  				not test_universal_cli and \
  				not test_go_feature_server and \
  				not test_feature_logging and \
-				not test_reorder_columns and \
 				not test_logged_features_validation and \
 				not test_lambda_materialization_consistency and \
-				not test_offline_write and \
-				not test_push_features_to_offline_store and \
 				not gcs_registry and \
 				not s3_registry and \
 				not snowflake_registry and \

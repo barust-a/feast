@@ -17,7 +17,7 @@ driver = Entity(name="driver", join_keys=["driver_id"])
 
 driver_stats_source = PostgreSQLSource(
     name="driver_hourly_stats_source",
-    query="SELECT * FROM feast_driver_hourly_stats",
+    table="feast_driver_hourly_stats",
     timestamp_field="event_timestamp",
     created_timestamp_column="created",
 )
